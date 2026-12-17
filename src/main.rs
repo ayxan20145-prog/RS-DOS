@@ -28,7 +28,7 @@ pub static mut FS: FileSystem = FileSystem::new();
 global_asm!(include_str!("arch/boot.asm"));
 
 #[unsafe(no_mangle)]
-pub fn kernel_main(_mbi: *const u8) -> ! {
+pub fn kernel_main(mbi: *const u8) -> ! {
     writer().clear();
 
     unsafe {
@@ -37,7 +37,18 @@ pub fn kernel_main(_mbi: *const u8) -> ! {
 
     tester::run();
 
-    shell::run();
+    let info = unsafe { arch::mb::parse_mbi(mbi) };
+    let info_exists = match info {
+        Some(_) => true,
+        None => false,
+    };
+
+    if info_exists {
+        let mut fb = drivers::framebuffer::Framebuffer::new(info.unwrap());
+        fb.write_pixel(5, 2, 0x00FF0000);
+    } else {
+        shell::run();
+    }
 
     arch::cpu::halt();
 }
