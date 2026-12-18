@@ -1,5 +1,8 @@
 use crate::ALLOCATOR;
-use core::ptr::{self, NonNull};
+use core::{
+    ops::Drop,
+    ptr::{self, NonNull},
+};
 
 pub struct Vec<T> {
     ptr: *mut T,
@@ -121,5 +124,20 @@ impl<T: Clone> Clone for Vec<T> {
         }
 
         new
+    }
+}
+
+impl<T> Drop for Vec<T> {
+    fn drop(&mut self) {
+        if self.ptr.is_null() || self.cap == 0 {
+            return;
+        }
+        unsafe {
+            for i in 0..self.len {
+                core::ptr::drop_in_place(self.ptr.add(i));
+            }
+            let bytes = self.cap * size_of::<T>();
+            ALLOCATOR.dealloc(self.ptr as *mut u8, bytes);
+        }
     }
 }

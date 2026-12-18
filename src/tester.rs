@@ -1,16 +1,14 @@
 use crate::{
-    ALLOCATOR, arch,
+    arch,
     drivers::vga::{Color, writer},
     format,
     fs::*,
     print,
-    std::{alloc::BumpAllocator, boxed::Box, string::String, vec::Vec},
+    std::{alloc::Allocator, boxed::Box, string::String, vec::Vec},
 };
 use core::fmt::Write;
 
 pub fn run() {
-    let mark = unsafe { ALLOCATOR.mark() };
-
     let tests: &[(&str, fn() -> bool)] = &[
         ("test_alloc", test_alloc),
         ("test_fs", test_fs),
@@ -29,25 +27,22 @@ pub fn run() {
         print!("[OK] {}\n", name);
     }
 
-    unsafe {
-        ALLOCATOR.reset(mark);
-    }
-
     writer().fg = Color::White;
 }
 
 fn test_alloc() -> bool {
     let mut heap = [0u8; 256];
-    let mut allocator = BumpAllocator::new();
+    let heap_start = heap.as_mut_ptr() as usize;
+    let heap_end = heap_start + heap.len();
+    let mut allocator = Allocator::new(heap_start, heap_end);
 
     unsafe {
-        let heap_start = heap.as_mut_ptr() as usize;
-        let heap_end = heap_start + heap.len();
-        allocator.init(heap_start, heap_end);
-        let mark = allocator.mark();
+        if !allocator.alloc(0).is_null() {
+            return false;
+        }
 
         let p1 = allocator.alloc(16);
-        if p1.is_null() {
+        if p1.is_null() || p1 as usize != heap_start {
             return false;
         }
 
@@ -60,43 +55,29 @@ fn test_alloc() -> bool {
             }
         }
 
-        if allocator.mark() != mark + 16 {
-            return false;
-        }
-
         let p2 = allocator.alloc(32);
-        if p2.is_null() || (p2 as usize) < (p1 as usize) + 16 {
+        if p2.is_null() || p2 as usize != heap_start + 32 {
             return false;
         }
 
-        allocator.reset(mark);
-        if allocator.mark() != mark {
-            return false;
-        }
-
+        allocator.dealloc(p1, 16);
         let p3 = allocator.alloc(16);
         if p3 != p1 {
             return false;
         }
-        allocator.reset(mark);
 
-        if !allocator.alloc(usize::MAX).is_null() {
-            allocator.reset(mark);
+        allocator.dealloc(p3, 16);
+        allocator.dealloc(p2, 32);
+        let p4 = allocator.alloc(48);
+        if p4 != p1 {
             return false;
         }
-        if allocator.mark() != mark {
-            return false;
-        }
+        allocator.dealloc(p4, 48);
 
         if !allocator.alloc(heap.len() + 1).is_null() {
-            allocator.reset(mark);
-            return false;
-        }
-        if allocator.mark() != mark {
             return false;
         }
 
-        allocator.reset(mark);
         true
     }
 }

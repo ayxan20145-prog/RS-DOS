@@ -1,41 +1,71 @@
-pub struct BumpAllocator {
+use core::ptr;
+
+const BLOCK_SIZE: usize = 32;
+const MAX_BLOCKS: usize = 512;
+
+pub struct Allocator {
     heap_start: usize,
     heap_end: usize,
-    next: usize,
+    block_count: usize,
+    used: [bool; MAX_BLOCKS],
 }
-impl BumpAllocator {
-    pub const fn new() -> Self {
-        Self {
-            heap_start: 0,
-            heap_end: 0,
-            next: 0,
-        }
-    }
-    pub unsafe fn init(&mut self, heap_start: usize, heap_end: usize) {
-        self.heap_start = heap_start;
-        self.heap_end = heap_end;
-        self.next = heap_start;
-    }
-    pub unsafe fn mark(&self) -> usize {
-        self.next
-    }
-    pub unsafe fn alloc(&mut self, size: usize) -> *mut u8 {
-        let alloc_start = self.next;
-        let alloc_end = match alloc_start.checked_add(size) {
-            Some(end) => end,
-            None => return core::ptr::null_mut(), // overflow
+
+impl Allocator {
+    pub const fn new(heap_start: usize, heap_end: usize) -> Self {
+        let total_bytes = heap_end.saturating_sub(heap_start);
+        let raw_blocks = total_bytes / BLOCK_SIZE;
+        let block_count = if raw_blocks < MAX_BLOCKS {
+            raw_blocks
+        } else {
+            MAX_BLOCKS
         };
 
-        if alloc_end > self.heap_end {
-            return core::ptr::null_mut(); // out of memory
+        Self {
+            heap_start,
+            heap_end,
+            block_count,
+            used: [false; MAX_BLOCKS],
+        }
+    }
+
+    pub unsafe fn alloc(&mut self, size: usize) -> *mut u8 {
+        if size == 0 {
+            return ptr::null_mut();
         }
 
-        self.next += size;
-        alloc_start as *mut u8
+        let needed = size.div_ceil(BLOCK_SIZE);
+        if needed > self.block_count {
+            return ptr::null_mut(); // out of memory
+        }
+
+        let mut streak = 0;
+        for i in 0..self.block_count {
+            if self.used[i] {
+                streak = 0;
+                continue;
+            }
+            streak += 1;
+            if streak == needed {
+                let start = i + 1 - needed;
+                for j in start..=i {
+                    self.used[j] = true;
+                }
+                let addr = self.heap_start + start * BLOCK_SIZE;
+                return addr as *mut u8;
+            }
+        }
+        ptr::null_mut()
     }
-    pub unsafe fn reset(&mut self, mark: usize) {
-        if mark >= self.heap_start && mark <= self.heap_end {
-            self.next = mark;
+
+    pub unsafe fn dealloc(&mut self, ptr: *mut u8, size: usize) {
+        let addr = ptr as usize;
+        if addr < self.heap_start || addr >= self.heap_end || size == 0 {
+            return;
+        }
+        let start = (addr - self.heap_start) / BLOCK_SIZE;
+        let needed = size.div_ceil(BLOCK_SIZE);
+        for i in start..(start + needed) {
+            self.used[i] = false;
         }
     }
 }
