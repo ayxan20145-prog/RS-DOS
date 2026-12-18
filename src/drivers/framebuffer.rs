@@ -29,6 +29,17 @@ impl Framebuffer {
     }
 
     pub fn write_byte(&mut self, byte: u8, color: u32) {
+        if byte == b'\n' {
+            self.column = 0;
+            self.row += 8;
+            return;
+        }
+
+        if self.column as u32 >= self.width {
+            self.column = 0;
+            self.row += 8;
+        }
+
         self.write_byte_at(self.column as u32, self.row as u32, byte, color);
         self.column += 6;
     }
@@ -36,6 +47,14 @@ impl Framebuffer {
     pub fn write_str(&mut self, text: &str, color: u32) {
         for byte in text.bytes() {
             self.write_byte(byte, color);
+        }
+    }
+
+    pub fn clear(&mut self, color: u32) {
+        for y in 0..self.height {
+            for x in 0..self.width {
+                self.write_pixel_at(x, y, color);
+            }
         }
     }
 
