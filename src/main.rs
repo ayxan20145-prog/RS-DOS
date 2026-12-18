@@ -40,8 +40,8 @@ pub fn kernel_main(mbi: *const u8) -> ! {
     };
 
     if info_exists {
-        let fb = drivers::framebuffer::Framebuffer::new(info.unwrap());
-        fb.write_str(5, 2, "hello world", 0x00FF0000);
+        let mut fb = drivers::framebuffer::Framebuffer::new(info.unwrap());
+        fb.write_str("hello world", 0x00FF0000);
     } else {
         shell::run();
     }

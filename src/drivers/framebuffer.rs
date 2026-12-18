@@ -6,9 +6,8 @@ pub struct Framebuffer {
     pub width: u32,
     pub height: u32,
     pub bpp: u8,
-    pub red_position: u8,
-    pub green_position: u8,
-    pub blue_position: u8,
+    pub column: usize,
+    pub row: usize,
 }
 
 impl Framebuffer {
@@ -19,18 +18,33 @@ impl Framebuffer {
             width: info.fb_width,
             height: info.fb_height,
             bpp: info.fb_bpp,
-            red_position: info.fb_red_position,
-            blue_position: info.fb_blue_position,
-            green_position: info.fb_green_position,
+            column: 0,
+            row: 0,
         }
     }
 
-    pub fn write_pixel(&self, x: u32, y: u32, color: u32) {
+    pub fn write_pixel(&mut self, color: u32) {
+        self.write_pixel_at(self.column as u32, self.row as u32, color);
+        self.column += 1;
+    }
+
+    pub fn write_byte(&mut self, byte: u8, color: u32) {
+        self.write_byte_at(self.column as u32, self.row as u32, byte, color);
+        self.column += 6;
+    }
+
+    pub fn write_str(&mut self, text: &str, color: u32) {
+        for byte in text.bytes() {
+            self.write_byte(byte, color);
+        }
+    }
+
+    pub fn write_pixel_at(&self, x: u32, y: u32, color: u32) {
         if x >= self.width || y >= self.height {
             return;
         }
 
-        let position = (y * self.pitch + x * 4) as usize;
+        let position = (y * self.pitch + x * (self.bpp).div_ceil(8) as u32) as usize;
 
         let ptr = self.addr as *mut u32;
 
@@ -39,7 +53,7 @@ impl Framebuffer {
         }
     }
 
-    pub fn write_byte(&self, x: u32, y: u32, byte: u8, color: u32) {
+    pub fn write_byte_at(&self, x: u32, y: u32, byte: u8, color: u32) {
         if !(32..=126).contains(&byte) {
             return;
         }
@@ -49,15 +63,9 @@ impl Framebuffer {
         for (col, &bits) in glyph.iter().enumerate() {
             for row in 0..7 {
                 if (bits >> row) & 1 != 0 {
-                    self.write_pixel(x + col as u32, y + row, color);
+                    self.write_pixel_at(x + col as u32, y + row, color);
                 }
             }
-        }
-    }
-
-    pub fn write_str(&self, x: u32, y: u32, text: &str, color: u32) {
-        for (i, byte) in text.bytes().enumerate() {
-            self.write_byte(x + (i as u32 * 6), y, byte, color);
         }
     }
 }
